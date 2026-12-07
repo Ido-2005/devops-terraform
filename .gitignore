@@ -1,0 +1,28 @@
+# Terraform local directories
+.terraform/
+
+# Terraform state files
+*.tfstate
+*.tfstate.*
+
+# Terraform variable files
+*.tfvars
+*.tfvars.json
+
+# Terraform plan files
+*.tfplan
+
+# Crash logs
+crash.log
+crash.*.log
+
+# Credentials and private keys
+.aws/
+.env
+.env.*
+*.pem
+*.key
+
+# IDE
+.vscode/
+.idea/
