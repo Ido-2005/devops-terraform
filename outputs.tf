@@ -13,6 +13,11 @@ output "security_group_id" {
   value       = aws_security_group.builder.id
 }
 
+output "ssh_private_key_path" {
+  description = "Local path to the SSH private key"
+  value       = "~/.ssh/devops-builder"
+}
+
 output "ssh_command" {
   description = "SSH command to connect to the builder server"
   value       = "ssh -i ~/.ssh/devops-builder ubuntu@${aws_instance.builder.public_ip}"
