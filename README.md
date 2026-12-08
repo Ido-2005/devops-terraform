@@ -321,6 +321,7 @@ The configuration provides the following outputs:
 | instance_id | AWS EC2 instance identifier |
 | public_ip | EC2 public IP address |
 | security_group_id | AWS security group identifier |
+| ssh_private_key_path | Local path to the SSH private key (not its contents) |
 | ssh_command | SSH connection command |
 
 Display all outputs:
@@ -334,6 +335,14 @@ Display the SSH connection command:
 ```bash
 terraform output -raw ssh_command
 ```
+
+Display the private key path:
+
+```bash
+terraform output -raw ssh_private_key_path
+```
+
+The output contains only the path `~/.ssh/devops-builder`. The private key itself is not stored in Terraform state by this output. The output was added using `terraform apply -refresh-only`, with zero resources added, changed or destroyed.
 
 ---
 
@@ -385,8 +394,7 @@ Java 21 and Jenkins LTS were installed on the server.
 Jenkins was configured to:
 
 - Retrieve application source code from GitHub.
-- Validate Python syntax.
-- Execute a mock security scan.
+- Validate Python syntax and execute a mock security scan in parallel within the Validation stage.
 - Build Docker images.
 - Publish images to Docker Hub.
 - Update the GitOps repository.
@@ -415,11 +423,66 @@ sudo k3s kubectl get pods -A
 
 Helm and ArgoCD were installed and configured to support application deployment and GitOps-based Continuous Delivery.
 
+ArgoCD uses an ApplicationSet Git file generator to discover environment configurations under `environments/*/config.json` in the GitOps repository. Jenkins updates the DEV image tag, and ArgoCD renders the Helm chart and synchronizes the deployment. QA and PRD image promotion is manual.
+
 Three application environments were created:
 
 - DEV
 - QA
 - PRD
+
+---
+
+### Manual Application Test on EC2
+
+The application was also tested directly on the builder, independently of Jenkins and Kubernetes.
+
+On the remote Ubuntu server:
+
+```bash
+cd ~
+git clone --branch dev https://github.com/Ido-2005/containerized-app.git manual-app-test
+cd manual-app-test
+docker build -t aws-monitor-app:manual .
+```
+
+From a local PowerShell terminal in the Terraform directory, the application was started using the separate read-only AWS CLI profile (`default` in this project):
+
+```powershell
+$builderIP = terraform output -raw public_ip
+$awsCreds = aws configure export-credentials --profile default --format process | ConvertFrom-Json
+@"
+AWS_ACCESS_KEY_ID=$($awsCreds.AccessKeyId)
+AWS_SECRET_ACCESS_KEY=$($awsCreds.SecretAccessKey)
+"@ | ssh -i ~/.ssh/devops-builder ubuntu@$builderIP "docker run -d --name aws-monitor-manual --env-file /dev/stdin -p 127.0.0.1:5001:5001 aws-monitor-app:manual"
+Remove-Variable awsCreds
+```
+
+This example assumes long-lived IAM credentials, as used in the project. Credentials are passed over SSH rather than committed to Git. Docker users can inspect container environment variables while the container exists.
+
+On Ubuntu, verify the container and HTTP response:
+
+```bash
+docker ps --filter name=aws-monitor-manual
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:5001
+```
+
+The test returned HTTP 200. From a separate local PowerShell terminal, establish an SSH tunnel:
+
+```powershell
+$builderIP = terraform output -raw public_ip
+ssh -i ~/.ssh/devops-builder -L 5001:localhost:5001 -N ubuntu@$builderIP
+```
+
+The application was successfully verified in a browser at `http://localhost:5001`. After testing, the tunnel was closed and the temporary container was removed on Ubuntu:
+
+```bash
+docker stop aws-monitor-manual
+docker rm aws-monitor-manual
+docker ps -a --filter name=aws-monitor-manual
+```
+
+The image and cloned repository were retained.
 
 ---
 
@@ -506,7 +569,7 @@ The Terraform provider lock file is committed to Git to support consistent provi
 
 Local Terraform state must be retained securely because it records the relationship between the Terraform configuration and the deployed AWS resources.
 
-Remote state storage and state locking were not implemented for this educational project.
+Remote state storage and remote state locking were not implemented for this educational project.
 
 ---
 
@@ -638,6 +701,10 @@ https://hub.docker.com/r/ido2005/aws-monitor-app
 - [x] K3s installation
 - [x] Helm installation
 - [x] ArgoCD installation
+- [x] SSH private key path output verified
+- [x] Parallel Jenkins validation stages verified (build #11)
+- [x] ArgoCD Git file generator verified
+- [x] Manual EC2 Docker application build, HTTP test and cleanup
 - [x] Infrastructure integration testing
 - [x] Infrastructure documentation
 
